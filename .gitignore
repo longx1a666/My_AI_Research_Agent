@@ -1,0 +1,28 @@
+# ── Python ────────────────────────────────
+venv/
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# ── 环境 & 密钥 ──────────────────────────
+.env
+*.env.local
+
+# ── 测试缓存 ─────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+
+# ── 导出的聊天记录 ───────────────────────
+chat_history/
+research_history_*.md
+
+# ── IDE / 编辑器 ─────────────────────────
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+

@@ -342,7 +342,6 @@ async def interactive_mode(config: Config, auto_save_path: str | None = None) ->
     """交互模式：持续接受用户输入的研究主题。
 
     支持的命令:
-      /save <路径>  — 导出聊天记录到文件
       /list         — 列出本次会话的研究
       /quit, /exit  — 退出
     """
@@ -364,12 +363,6 @@ async def interactive_mode(config: Config, auto_save_path: str | None = None) ->
 
             if lowered in ("/list", "/history"):
                 _print_session_summary()
-                continue
-
-            if lowered.startswith("/save"):
-                parts = topic.split(maxsplit=1)
-                filepath = parts[1] if len(parts) > 1 else _default_save_path()
-                export_history(filepath)
                 continue
 
             if lowered == "/help" or lowered == "help":
@@ -402,7 +395,6 @@ def _print_welcome() -> None:
 ║        基于 LangGraph 的多步骤 AI 研究助手           ║
 ║                                                    ║
 ║  输入研究主题即可开始                                ║
-║  输入 /save <路径> 导出聊天记录                      ║
 ║  输入 /help 查看帮助                                 ║
 ║  输入 /quit 退出                                    ║
 ╚══════════════════════════════════════════════════════╝
@@ -414,7 +406,6 @@ def _print_help() -> None:
     print("""
 📖 可用命令:
   <任意文本>       开始研究该主题
-  /save <文件路径>  将会话记录导出为 Markdown 文件
   /list 或 /history 查看本次会话的研究列表
   /help            显示此帮助
   /quit 或 /exit   退出（退出前会提示保存）
@@ -452,10 +443,6 @@ def _prompt_save_before_exit(auto_save_path: str | None = None) -> None:
         pass
 
 
-def _default_save_path() -> str:
-    """生成默认保存路径。"""
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    return f"research_history_{timestamp}.md"
 
 
 def list_researches() -> None:

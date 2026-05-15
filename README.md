@@ -78,7 +78,6 @@ python main.py --list
 
 | 命令 | 说明 |
 |---|---|
-| `/save <路径>` | 导出当前会话的研究记录到 Markdown 文件 |
 | `/list` / `/history` | 查看本次会话的研究列表 |
 | `/help` | 帮助信息 |
 | `/quit` / `/exit` | 退出 |

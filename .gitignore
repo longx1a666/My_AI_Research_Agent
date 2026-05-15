@@ -26,3 +26,5 @@ research_history_*.md
 .DS_Store
 Thumbs.db
 
+.claude/
+work_memory/

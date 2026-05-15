@@ -2,7 +2,11 @@
 
 import os
 from dataclasses import dataclass, field
+from typing import Any
+
 from dotenv import load_dotenv
+from langchain_core.language_models import LanguageModelInput
+from langchain_core.messages import AIMessage, BaseMessage
 
 load_dotenv()
 
@@ -12,7 +16,7 @@ class Config:
     """AI Research Agent 全局配置。"""
 
     # ── LLM ──────────────────────────────────────────
-    model_name: str = "deepseek-chat"
+    model_name: str = "deepseek-v4-flash"
     model_temperature: float = 0.0
     max_tokens: int = 4096
     api_key: str = field(default_factory=lambda: os.getenv("DEEPSEEK_API_KEY", ""))
@@ -47,22 +51,66 @@ def get_config() -> Config:
     return _config
 
 
+def _create_reasoning_model_class():
+    """延迟创建 ChatDeepSeekWithReasoning 类，确保 ChatDeepSeek 已导入。"""
+    from langchain_deepseek import ChatDeepSeek
+
+    class ChatDeepSeekWithReasoning(ChatDeepSeek):
+        """扩展 ChatDeepSeek，自动在 thinking 模式下传递 reasoning_content。
+
+        DeepSeek v4-flash 的 thinking 模式要求每次请求时，
+        之前 assistant 回复中的 reasoning_content 必须原样传回 API。
+        LangChain 默认的 _convert_message_to_dict 不会将
+        additional_kwargs 中的 reasoning_content 写入消息字典，
+        因此需要在此处手动注入。
+        """
+
+        def _get_request_payload(
+            self,
+            input_: LanguageModelInput,
+            *,
+            stop: list[str] | None = None,
+            **kwargs: Any,
+        ) -> dict:
+            payload = super()._get_request_payload(input_, stop=stop, **kwargs)
+
+            # 获取原始消息列表（BaseMessage 对象）
+            raw_messages: list[BaseMessage] = (
+                input_ if isinstance(input_, list) else [input_]
+            )
+
+            # 将 reasoning_content 从 additional_kwargs 注入到消息字典中
+            for raw_msg, msg_dict in zip(raw_messages, payload["messages"]):
+                if (
+                    isinstance(raw_msg, AIMessage)
+                    and msg_dict.get("role") == "assistant"
+                ):
+                    rc = raw_msg.additional_kwargs.get("reasoning_content")
+                    if rc is not None:
+                        msg_dict["reasoning_content"] = rc
+
+            return payload
+
+    return ChatDeepSeekWithReasoning
+
+
 def create_model(temperature: float | None = None):
     """创建 DeepSeek 聊天模型实例。
 
-    使用直接导入而非 init_chat_model，确保在缺少依赖时
-    能尽早给出清晰的错误提示。
+    使用 ChatDeepSeekWithReasoning 确保在 thinking 模式下
+    能正确传递 reasoning_content。
 
     Args:
         temperature: 模型温度，默认使用全局配置中的值
 
     Returns:
-        ChatDeepSeek 实例
+        ChatDeepSeekWithReasoning 实例
     """
     from langchain_deepseek import ChatDeepSeek
 
+    ChatDeepSeekWithReasoning = _create_reasoning_model_class()
     config = get_config()
-    return ChatDeepSeek(
+    return ChatDeepSeekWithReasoning(
         model=config.model_name,
         temperature=temperature if temperature is not None else config.model_temperature,
         api_key=config.api_key,

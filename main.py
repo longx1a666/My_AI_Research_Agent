@@ -14,6 +14,10 @@ import sys
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+import markdown
+
+# Windows 终端默认使用 GBK 编码，无法输出 emoji，强制使用 UTF-8
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 from config import get_config, Config
 from src.graph.builder import build_graph
@@ -68,6 +72,143 @@ def _build_report_header(topic: str, content: str, research_id: str) -> str:
 """
 
 
+CHAT_HISTORY_DIR = Path("chat_history")
+
+
+def _md_to_html(md_content: str, topic: str, research_id: str) -> str:
+    """将 Markdown 研究报告转换为独立 HTML5 文档。"""
+    from html import escape as html_escape
+
+    body_html = markdown.markdown(md_content, extensions=["extra"])
+    safe_topic = html_escape(topic)
+    safe_id = html_escape(research_id)
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    return f"""<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{safe_topic}</title>
+<style>
+    body {{
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+        line-height: 1.6;
+        max-width: 900px;
+        margin: 0 auto;
+        padding: 2rem;
+        color: #333;
+        background: #fff;
+    }}
+    h1 {{ border-bottom: 2px solid #eee; padding-bottom: 0.3em; }}
+    h2 {{ border-bottom: 1px solid #eee; padding-bottom: 0.2em; }}
+    code {{ background: #f4f4f4; padding: 0.2em 0.4em; border-radius: 3px; font-size: 0.9em; }}
+    pre {{ background: #f4f4f4; padding: 1em; border-radius: 5px; overflow-x: auto; }}
+    pre code {{ background: none; padding: 0; }}
+    blockquote {{ border-left: 4px solid #ddd; margin: 0; padding-left: 1em; color: #666; }}
+    table {{ border-collapse: collapse; width: 100%; }}
+    th, td {{ border: 1px solid #ddd; padding: 8px; text-align: left; }}
+    th {{ background: #f4f4f4; }}
+    .metadata {{ color: #888; font-size: 0.9em; margin-bottom: 2rem; }}
+</style>
+</head>
+<body>
+<div class="metadata">
+    <p>研究 ID: <code>{safe_id}</code> | 日期: {now_str}</p>
+</div>
+{body_html}
+</body>
+</html>"""
+
+
+def _save_as_md(topic: str, content: str, research_id: str, filename: str) -> Path:
+    """保存 Markdown 文件到 chat_history。返回文件路径。"""
+    CHAT_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+    filepath = (CHAT_HISTORY_DIR / filename).with_suffix(".md")
+    filepath.write_text(
+        _build_report_header(topic, content, research_id),
+        encoding="utf-8",
+    )
+    return filepath
+
+
+def _save_as_html(topic: str, content: str, research_id: str, filename: str) -> Path:
+    """保存 HTML 文件到 chat_history。返回文件路径。"""
+    CHAT_HISTORY_DIR.mkdir(parents=True, exist_ok=True)
+    html_content = _md_to_html(content, topic, research_id)
+    filepath = (CHAT_HISTORY_DIR / filename).with_suffix(".html")
+    filepath.write_text(html_content, encoding="utf-8")
+    return filepath
+
+
+def _auto_save_to_chat_history(topic: str, content: str, research_id: str) -> None:
+    """自动将单篇研究报告保存到 chat_history 文件夹（默认 Markdown）。"""
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"{timestamp}_{research_id}"
+    filepath = _save_as_md(topic, content, research_id, filename)
+    print(f"📄 报告已自动保存: {filepath.resolve()}")
+
+
+def _save_report(
+    topic: str, content: str, research_id: str,
+    format_choice: str, filename: str = "",
+) -> None:
+    """按用户选择的格式和文件名保存研究报告。
+
+    Args:
+        format_choice: "1"=md, "2"=html, "3"=两者, "4"=跳过
+        filename: 不含扩展名的文件名（空则自动生成）
+    """
+    if not filename:
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"{timestamp}_{research_id}"
+
+    # 去掉用户可能误输入的扩展名
+    if "." in filename:
+        filename = filename.rsplit(".", 1)[0]
+
+    if format_choice == "4":
+        print("⏭ 跳过保存。")
+        return
+
+    if format_choice in ("1", "3"):
+        filepath = _save_as_md(topic, content, research_id, filename)
+        print(f"📄 Markdown 已保存: {filepath.resolve()}")
+
+    if format_choice in ("2", "3"):
+        filepath = _save_as_html(topic, content, research_id, filename)
+        print(f"📄 HTML 已保存: {filepath.resolve()}")
+
+    if format_choice not in ("1", "2", "3", "4"):
+        print(f"⚠ 无效选项 '{format_choice}'，回退为 Markdown 格式。")
+        filepath = _save_as_md(topic, content, research_id, filename)
+        print(f"📄 Markdown 已保存: {filepath.resolve()}")
+
+
+def _prompt_save_format(topic: str, content: str, research_id: str) -> None:
+    """研究完成后询问用户保存格式和文件名。"""
+    print(f"\n{'─' * 40}")
+
+    try:
+        fmt = input(
+            "保存格式？ (1) Markdown (2) HTML (3) 两者都保存 (4) 不保存\n> "
+        ).strip()
+    except (KeyboardInterrupt, EOFError):
+        print("\n⏭ 跳过保存。")
+        return
+
+    if fmt == "4":
+        print("⏭ 跳过保存。")
+        return
+
+    try:
+        fname = input("文件名？ (不含扩展名，回车使用默认名称)\n> ").strip()
+    except (KeyboardInterrupt, EOFError):
+        fname = ""
+
+    _save_report(topic, content, research_id, fmt, fname)
+
+
 def export_history(filepath: str) -> None:
     """将会话聊天记录导出为 Markdown 文件。"""
     global _session_history
@@ -101,7 +242,7 @@ def export_history(filepath: str) -> None:
     print(f"💾 聊天记录已导出到: {abs_path}")
 
 
-def run_research(topic: str, config: Config) -> str:
+async def run_research(topic: str, config: Config) -> tuple[str, str]:
     """运行一次完整的研究流水线。
 
     Args:
@@ -109,7 +250,7 @@ def run_research(topic: str, config: Config) -> str:
         config: 全局配置
 
     Returns:
-        最终的研究报告（Markdown 格式）
+        (report_markdown: str, research_id: str)
     """
     print(f"\n{'='*60}")
     print(f"🔬 开始研究: {topic}")
@@ -132,7 +273,7 @@ def run_research(topic: str, config: Config) -> str:
     thread_config = {"configurable": {"thread_id": research_id}}
 
     print("📋 规划研究步骤...")
-    for event in graph.stream(initial_state, thread_config):
+    async for event in graph.astream(initial_state, thread_config):
         node_name = list(event.keys())[0]
         node_data = event[node_name]
 
@@ -154,7 +295,7 @@ def run_research(topic: str, config: Config) -> str:
                 print(f"  ⚠ 审核反馈: {critique[:100]}...")
                 print("  ↻ 返回重新规划...")
 
-    full_state = graph.get_state(thread_config)
+    full_state = await graph.aget_state(thread_config)
     if full_state and full_state.values:
         final_output = full_state.values.get("final_output", "")
         summary = full_state.values.get("summary", "")
@@ -162,14 +303,6 @@ def run_research(topic: str, config: Config) -> str:
 
         if result:
             _print_report(result, research_id)
-
-            # 保存到长期记忆
-            try:
-                store = create_store()
-                save_research(store, research_id, topic, result)
-                print(f"💾 研究报告已保存 (ID: {research_id})")
-            except Exception as e:
-                print(f"⚠ 保存到长期记忆失败: {e}")
 
             # 记录到会话历史
             _session_history.append({
@@ -179,13 +312,21 @@ def run_research(topic: str, config: Config) -> str:
                 "timestamp": datetime.now().isoformat(),
             })
 
-            return result
+            # 保存到长期记忆
+            try:
+                store = create_store()
+                save_research(store, research_id, topic, result)
+                print(f"💾 研究报告已保存 (ID: {research_id})")
+            except Exception as e:
+                print(f"⚠ 保存到长期记忆失败: {e}")
+
+            return result, research_id
         else:
             print("\n⚠ 研究未生成最终报告。")
-            return ""
+            return "", research_id
     else:
         print("\n⚠ 研究流水线未完成。")
-        return ""
+        return "", research_id
 
 
 def _print_report(content: str, research_id: str) -> None:
@@ -197,7 +338,7 @@ def _print_report(content: str, research_id: str) -> None:
     print(f"\n{'='*60}")
 
 
-def interactive_mode(config: Config, auto_save_path: str | None = None) -> None:
+async def interactive_mode(config: Config, auto_save_path: str | None = None) -> None:
     """交互模式：持续接受用户输入的研究主题。
 
     支持的命令:
@@ -236,7 +377,9 @@ def interactive_mode(config: Config, auto_save_path: str | None = None) -> None:
                 continue
 
             # 执行研究
-            run_research(topic, config)
+            result, research_id = await run_research(topic, config)
+            if result:
+                _prompt_save_format(topic, result, research_id)
 
         except KeyboardInterrupt:
             print("\n")
@@ -346,13 +489,15 @@ async def main() -> None:
 
     # 指定了主题 → 单次研究模式
     if args.topic:
-        result = run_research(args.topic, config)
-        if result and args.save:
-            export_history(args.save)
+        result, research_id = await run_research(args.topic, config)
+        if result:
+            _auto_save_to_chat_history(args.topic, result, research_id)
+            if args.save:
+                export_history(args.save)
         return
 
     # 默认：交互模式
-    interactive_mode(config, auto_save_path=args.save)
+    await interactive_mode(config, auto_save_path=args.save)
 
 
 if __name__ == "__main__":
